@@ -1,7 +1,7 @@
-import { FIREBASE_CONFIG, VAPID_KEY, PUSH_ENDPOINT } from "./config.js";
+import { FIREBASE_CONFIG } from "./config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, setDoc, addDoc, updateDoc, onSnapshot, query, where, runTransaction, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, setDoc, addDoc, updateDoc, onSnapshot, query, where, runTransaction, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ============ utilidades ============ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -121,59 +121,6 @@ function alertNew(msg) {
   toast(msg, 'new');
   try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification('JALIMA EXPRESS', { body: msg }); } catch { }
 }
-
-/* ============ notificaciones push (llegan con la app cerrada) ============ */
-const pushSupported = () => 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window;
-async function getPushToken() {
-  const reg = await navigator.serviceWorker.ready;
-  const m = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js');
-  if (!(await m.isSupported())) throw new Error('Este navegador no permite notificaciones push');
-  const opts = { serviceWorkerRegistration: reg };
-  if (VAPID_KEY) opts.vapidKey = VAPID_KEY;
-  return m.getToken(m.getMessaging(app), opts);
-}
-async function registerPush() {
-  const token = await getPushToken();
-  if (!token) throw new Error('No se pudo activar: revisa que las notificaciones estén permitidas');
-  await updateDoc(doc(db, 'users', me.uid), { fcmTokens: arrayUnion(token) });
-  try { localStorage.setItem('jx_fcm', token); } catch { }
-  return token;
-}
-async function enablePush() {
-  if (!pushSupported()) { toast('En iPhone primero instala la app: Compartir → Agregar a pantalla de inicio', 'err'); return; }
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') { toast('Permiso denegado. Actívalo en los ajustes del sitio en Chrome', 'err'); return; }
-  await registerPush();
-  toast('Notificaciones activadas en este dispositivo', 'ok');
-}
-async function dropPushToken() {
-  try {
-    const t = localStorage.getItem('jx_fcm');
-    if (t && me) { await updateDoc(doc(db, 'users', me.uid), { fcmTokens: arrayRemove(t) }); localStorage.removeItem('jx_fcm'); }
-  } catch { }
-}
-async function pushNotify(orderId) {
-  try {
-    const t = await auth.currentUser.getIdToken();
-    await fetch(PUSH_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ orderId }) });
-  } catch { }
-}
-
-/* ============ instalación como app ============ */
-const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
-const isStandalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
-
-function maybeInstallBanner() {
-  if (!me || isStandalone() || LS.get('jx_inst_no') === '1' || $('#installBanner') || $('#orderForm') || document.querySelector('.sheet-wrap')) return;
-  const b = document.createElement('div');
-  b.id = 'installBanner';
-  b.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(66px + env(safe-area-inset-top));z-index:55;max-width:560px;margin:0 auto;background:#222;color:#fff;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.35)';
-  b.innerHTML = '<div><b>Instala la app en tu celular</b><div class="small" style="opacity:.85;margin-top:2px">Así los avisos salen como notificaciones de JALIMA EXPRESS y no de Chrome.</div></div>' +
-    '<div class="row gap"><button class="btn primary grow" data-act="installApp" style="min-height:40px">Instalar</button><button class="btn" data-act="installNo" style="min-height:40px">Ahora no</button></div>';
-  document.body.appendChild(b);
-}
-window.addEventListener('appinstalled', () => { deferredInstall = null; const b = $('#installBanner'); if (b) b.remove(); toast('App instalada. Ábrela desde su icono', 'ok'); });
 
 /* ============ hojas / diálogos ============ */
 function openSheet(html) {
@@ -317,9 +264,7 @@ function enterApp() {
   first.mine = first.avail = true;
   renderShell(); renderNav(); renderContent();
   startListeners();
-  setTimeout(maybeInstallBanner, 3000);
-  if (pushSupported() && Notification.permission === 'granted') registerPush().catch(() => { });
-  else if ('Notification' in window && Notification.permission === 'default') setTimeout(() => toast('Activa las notificaciones en tu perfil (arriba a la derecha) para recibir avisos con la app cerrada'), 1500);
+  if ('Notification' in window && Notification.permission === 'default') { /* se pide desde el menú */ }
 }
 function renderShell() {
   root.innerHTML = `
@@ -495,8 +440,7 @@ async function submitOrder(form) {
     createdAt: now, updatedAt: now, history: [{ s: 'nuevo', t: now, by: me.name }]
   };
   try {
-    const ref = await addDoc(collection(db, 'orders'), data);
-    pushNotify(ref.id);
+    await addDoc(collection(db, 'orders'), data);
     localStorage.setItem('jx_fee', String(data.fee));
     ui.draft = null; ui.tab = 'pedidos';
     toast('Pedido ' + data.number + ' enviado', 'ok');
@@ -511,7 +455,6 @@ async function setStatus(o, status, extra = {}, note = '') {
   const upd = { status, updatedAt: now, history: arrayUnion({ s: status, t: now, by: me.name, ...(note ? { note } : {}) }), ...extra };
   if (['entregado', 'cancelado', 'fallido'].includes(status)) upd.finishedAt = now;
   await updateDoc(doc(db, 'orders', o.id), upd);
-  pushNotify(o.id);
 }
 async function acceptOrder(id) {
   await runTransaction(db, async tx => {
@@ -522,7 +465,7 @@ async function acceptOrder(id) {
     if (o.assignedTo && o.assignedTo !== me.uid) throw new Error('Este pedido está asignado a otro repartidor');
     tx.update(ref, { status: 'aceptado', driverId: me.uid, driverName: me.name, driverPhone: me.phone || '', updatedAt: now, history: [...(o.history || []), { s: 'aceptado', t: now, by: me.name }] });
   });
-  pushNotify(id); toast('Pedido aceptado', 'ok'); ui.tab = 'encurso'; renderNav(); renderContent();
+  toast('Pedido aceptado', 'ok'); ui.tab = 'encurso'; renderNav(); renderContent();
 }
 function orderText(o) {
   return `PEDIDO ${o.number} - ${o.businessName}\nCliente: ${o.customerName} (${o.customerPhone})\nDirección: ${o.address}${o.reference ? '\nReferencia: ' + o.reference : ''}\nDetalle: ${o.items}\nCobrar: ${money(collectOf(o))}${o.notes ? '\nNota: ' + o.notes : ''}\nUbicación: ${mapHref(o)}`;
@@ -546,16 +489,15 @@ function downloadCsv() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'jalima-express-pedidos.csv'; a.click();
 }
 function menuHtml() {
-  const canNotif = !('Notification' in window) || Notification.permission !== 'granted';
+  const canNotif = 'Notification' in window && Notification.permission !== 'granted';
   return `<h3>${esc(me.name)}</h3><div class="muted small" style="margin-top:-6px">${esc(me.email)} · ${isBiz() ? 'Negocio' : 'Repartidor'}</div>
-    <div class="note small">${isStandalone() ? 'App instalada: los avisos salen como JALIMA EXPRESS.' : 'Estás en el navegador: instala la app para que los avisos salgan como JALIMA EXPRESS y no como Chrome.'}</div>
     <form id="profileForm" class="stack">
       <label>Nombre<input name="name" required value="${esc(me.name)}"></label>
       ${isBiz() ? `<label>Nombre del negocio<input name="businessName" value="${esc(me.businessName)}"></label>` : ''}
       <label>Teléfono / WhatsApp<input name="phone" type="tel" required value="${esc(me.phone)}"></label>
       <button class="btn primary" type="submit">Guardar perfil</button>
     </form>
-    ${canNotif ? '<button class="btn" data-act="notif">Activar notificaciones (con la app cerrada)</button>' : ''}
+    ${canNotif ? '<button class="btn" data-act="notif">Activar notificaciones del navegador</button>' : ''}
     ${deferredInstall ? '<button class="btn" data-act="install">Instalar app en este dispositivo</button>' : ''}
     <button class="btn danger" data-act="logout">Cerrar sesión</button>
     <button class="btn small" data-act="resetCfg" style="min-height:36px">Cambiar proyecto de Firebase</button>
@@ -612,16 +554,6 @@ async function guard(btn, fn) {
 const H = {
   tab: id => { ui.tab = id; renderNav(); renderContent(); window.scrollTo(0, 0); },
   closeSheet,
-  reloadNow: () => location.reload(),
-  installNo: () => { LS.set('jx_inst_no', '1'); const b = $('#installBanner'); if (b) b.remove(); },
-  installApp: async () => {
-    const b = $('#installBanner'); if (b) b.remove();
-    if (deferredInstall) { deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch { } deferredInstall = null; return; }
-    openSheet('<h3>Cómo instalar la app</h3>' + (isIOS()
-      ? '<p style="margin:0">En iPhone usa <b>Safari</b>: toca el botón <b>Compartir</b> y elige <b>Agregar a pantalla de inicio</b>.</p>'
-      : '<p style="margin:0">En Chrome toca el menú <b>⋮</b> y elige <b>Instalar app</b> (no "Agregar a pantalla de inicio").</p><p class="muted small" style="margin:0">Si ya la instalaste, ábrela desde su icono en la pantalla de inicio: ahí los avisos salen como JALIMA EXPRESS.</p>') +
-      '<button class="btn primary big" data-act="closeSheet">Entendido</button>');
-  },
   authTab: id => { authMode = id; showAuth(); },
   copyRules: async () => { try { await navigator.clipboard.writeText(RULES); toast('Reglas copiadas', 'ok'); } catch { const p = $('#rulesBox'); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Selecciona y copia el texto'); } },
   saveCfg: () => {
@@ -632,8 +564,8 @@ const H = {
   resetCfg: async () => { if (await ask({ title: '¿Cambiar de proyecto?', text: 'Se cerrará la sesión y deberás pegar otra configuración.', ok: 'Continuar', danger: true })) { localStorage.removeItem(CFG_KEY); try { await signOut(auth); } catch { } location.reload(); } },
   resetPass: async () => { const em = $('#authForm [name=email]').value.trim(); if (!em) { $('#authErr').textContent = 'Escribe tu correo primero'; return; } try { await sendPasswordResetEmail(auth, em); toast('Te enviamos un correo para restablecer la contraseña', 'ok'); } catch (e) { $('#authErr').textContent = errMsg(e); } },
   menu: () => openSheet(menuHtml()),
-  logout: async () => { closeSheet(); await dropPushToken(); await signOut(auth); },
-  notif: async () => { closeSheet(); try { await enablePush(); } catch (e) { toast(errMsg(e), 'err'); } },
+  logout: async () => { closeSheet(); await signOut(auth); },
+  notif: async () => { try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Notificaciones activadas' : 'Permiso denegado'); } catch { } closeSheet(); },
   install: async () => { if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; } closeSheet(); },
   csv: downloadCsv,
   detail: id => { const o = getOrder(id); if (o) openSheet(detailHtml(o)); },
@@ -670,44 +602,6 @@ document.addEventListener('change', e => {
   if (e.target.name === 'role') { const w = $('#bizWrap'); if (w) w.classList.toggle('hidden', e.target.value !== 'negocio'); }
   if (e.target.closest('#orderForm')) computePreview();
 });
-
-/* ============ actualización automática ============ */
-// Revisa cada cierto tiempo si subiste archivos nuevos (por su "huella" en el servidor).
-// Si cambiaron, muestra un aviso con el botón "Actualizar": nunca recarga sola.
-const WATCH = ['./index.html', './js/app.js', './js/config.js', './css/styles.css', './sw.js'];
-let baseSig = null;
-async function siteSignature() {
-  try {
-    const parts = await Promise.all(WATCH.map(async u => {
-      const r = await fetch(u, { method: 'HEAD', cache: 'no-store' });
-      if (!r.ok) throw new Error('x');
-      return r.headers.get('etag') || r.headers.get('last-modified') || r.headers.get('content-length') || '';
-    }));
-    return parts.every(Boolean) ? parts.join('|') : null;
-  } catch { return null; }
-}
-function showUpdateBanner() {
-  if ($('#updBanner')) return;
-  const b = document.createElement('div');
-  b.id = 'updBanner';
-  b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:55;max-width:560px;margin:0 auto;background:#222;color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(0,0,0,.35)';
-  b.innerHTML = '<div style="flex:1"><b>Hay una actualización de la app</b><div class="small" style="opacity:.85;margin-top:2px">Toca Actualizar para tener la última versión.</div></div><button class="btn primary" data-act="reloadNow" style="min-height:40px">Actualizar</button>';
-  document.body.appendChild(b);
-}
-async function checkUpdate() {
-  const sig = await siteSignature();
-  if (!sig) return;
-  if (baseSig === null) { baseSig = sig; return; }
-  if (sig !== baseSig) {
-    try { navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { }); } catch { }
-    showUpdateBanner();
-  }
-}
-checkUpdate();
-setInterval(() => { if (!document.hidden) checkUpdate(); }, 120000);
-window.addEventListener('online', checkUpdate);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
-try { navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'update') checkUpdate(); }); } catch { }
 
 /* ============ service worker (instalación y modo sin conexión) ============ */
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
