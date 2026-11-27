@@ -1,44 +1,84 @@
-# JALIMA EXPRESS — Pedidos y entregas
+# JALIMA EXPRESS
 
-App web (funciona como PWA en el celular) con dos tipos de cuenta:
+App web instalable (PWA) de **pedidos y entregas en tiempo real**. Funciona en varios dispositivos a la vez con Firebase.
 
-- **Teléfono que recibe pedidos** (negocio): registra pedidos y ve su estado en tiempo real.
-- **Repartidor**: ve pedidos disponibles, toma uno, sale a entregar y lo marca como entregado.
+## Qué hace
 
-Los montos están en córdobas (C$).
-
-## 1. Crear el proyecto en Firebase
-
-1. Entra a https://console.firebase.google.com y crea un proyecto.
-2. **Authentication → Comenzar → Correo electrónico/contraseña → Habilitar**.
-3. **Firestore Database → Crear base de datos** (modo producción, región cercana).
-4. En Firestore ve a **Reglas**, pega el contenido de `firestore.rules` y pulsa **Publicar**.
-5. **Configuración del proyecto (⚙) → Tus apps → Web (`</>`)**, registra la app y copia el objeto `firebaseConfig`.
-
-## 2. Conectar la app
-
-Abre `app.js` y reemplaza los valores de `firebaseConfig` (los que empiezan con `TU_`) por los que copiaste. Cuando estén bien puestos, el aviso naranja "Falta conectar Firebase" desaparece solo.
-
-## 3. Publicar o probar
-
-La app usa módulos ES, así que **no funciona abriendo `index.html` con doble clic** (`file://`). Opciones:
-
-- **Probar en la PC:** `python3 -m http.server 8000` dentro de la carpeta y abre http://localhost:8000
-- **Publicar gratis:** Firebase Hosting (`firebase deploy`), Netlify, Vercel o GitHub Pages.
-
-En Firebase: **Authentication → Configuración → Dominios autorizados** agrega el dominio donde publiques.
-
-## 4. Usar
-
-1. En un teléfono: **Crear cuenta** → tipo "Teléfono que recibe pedidos".
-2. En otro teléfono: **Crear cuenta** → tipo "Repartidor".
-3. El negocio registra pedidos; el repartidor los ve al instante.
-
-## Archivos
-
-| Archivo | Para qué sirve |
+| Rol | Funciones |
 |---|---|
-| `index.html` | Pantallas |
-| `styles.css` | Estilos |
-| `app.js` | Lógica y conexión a Firebase |
-| `firestore.rules` | Reglas de seguridad de la base de datos |
+| **Negocio** | Crea pedidos (cliente, teléfono, dirección, referencia, link de Maps, productos, monto, envío, forma de pago), los asigna o los deja abiertos, ve el estado en vivo, cancela, repite pedidos, descarga CSV. |
+| **Repartidor** | Recibe pedidos nuevos con sonido y vibración, acepta (solo uno puede tomarlo), marca "Salí a entregar" → "Entregado" o "No se pudo", llama, WhatsApp y mapa. Ve ganancias y efectivo a entregar al negocio. |
+
+Estados: **Nuevo → Aceptado → En camino → Entregado** (o Cancelado / No entregado), con historial y hora.
+
+## Archivos del proyecto
+
+```
+index.html               Página principal
+css/styles.css           Diseño (claro y oscuro, pensado para celular)
+js/app.js                Lógica de la app
+js/config.js             <- AQUÍ pegas tu configuración de Firebase
+manifest.webmanifest     Datos para instalar la app
+sw.js                    Service worker (instalación y modo sin conexión)
+icons/                   Iconos de la app (192, 512 y maskable)
+firestore.rules          Reglas de seguridad de la base de datos
+firestore.indexes.json   Índices (vacío: no se necesitan)
+firebase.json            Configuración para Firebase Hosting / CLI
+```
+
+## 1. Configurar Firebase (una sola vez, ~10 min)
+
+1. https://console.firebase.google.com → **Agregar proyecto**.
+2. **Configuración del proyecto → Tus apps → Web (`</>`)** → registra la app y copia `firebaseConfig`.
+3. **Authentication → Comenzar → Correo electrónico/contraseña → Activar**.
+4. **Firestore Database → Crear base de datos** (modo producción).
+5. Firestore → pestaña **Reglas** → pega el contenido de `firestore.rules` → **Publicar**.
+6. Abre `js/config.js`, reemplaza `null` por tu `firebaseConfig` y guarda.
+   (Si lo dejas en `null`, la app te pedirá pegarlo en la primera pantalla de cada dispositivo.)
+
+## 2. Publicar (necesario para instalar y usar en varios dispositivos)
+
+La app debe estar en internet con **HTTPS**. Si abres `index.html` desde Descargas, **no se puede instalar** ni iniciar sesión.
+
+Sube **toda la carpeta** (no solo `index.html`) a una de estas opciones gratis:
+
+- **Firebase Hosting** (computadora): `npm i -g firebase-tools`, `firebase login`, `firebase init` (elige Hosting y Firestore, conserva los archivos existentes), `firebase deploy`.
+- **Netlify Drop**: https://app.netlify.com/drop → arrastra la carpeta.
+- **GitHub Pages** (se puede desde el celular): sube los archivos a un repositorio y activa *Settings → Pages*.
+
+**Después de publicar:** agrega tu dominio en Firebase → *Authentication → Configuración → Dominios autorizados*, o el inicio de sesión dará error.
+
+## 3. Instalar en el celular
+
+- **Android (Chrome):** abre el link → menú ⋮ → **Instalar app**.
+- **iPhone (Safari):** botón Compartir → **Agregar a pantalla de inicio** (debe ser Safari).
+
+## 4. Probar antes de usar con clientes
+
+1. En un teléfono crea una cuenta **Negocio**; en otro, una cuenta **Repartidor**.
+2. Crea un pedido desde el negocio: al repartidor le debe sonar y aparecer en "Nuevos".
+3. Acéptalo, márcalo "Salí a entregar" y "Entregado": el negocio debe ver cada cambio al instante.
+
+## Recomendaciones profesionales
+
+**Seguridad**
+- Mantén Firestore en modo producción con estas reglas; nunca uses `allow read, write: if true`.
+- Activa **App Check** y restringe la API key a tu dominio (Google Cloud → Credenciales).
+- Aprueba tú a cada negocio nuevo (mejora futura: campo `approved` en `users`).
+
+**Operación**
+- Pide siempre el **link de ubicación de Google Maps** además de la referencia: las direcciones por referencia fallan mucho.
+- Define tarifas de envío fijas por zona.
+- Haz **cierre de caja diario** con la pestaña Historial: muestra el efectivo que cada repartidor debe entregar.
+
+**Avisos con la app cerrada**
+- Hoy suena y vibra con la app abierta. Para avisar con la app cerrada hace falta Firebase Cloud Messaging + una Cloud Function (plan Blaze, con capa gratuita). Es la mejora de más valor.
+
+**Siguientes versiones**
+- Panel de administrador y comisiones.
+- Marcar "efectivo rendido" por repartidor.
+- Foto de comprobante de entrega (Firebase Storage).
+- Ubicación del repartidor en mapa.
+- Respaldo semanal con el CSV del Historial.
+
+**Costos:** el plan gratuito de Firebase (Spark) alcanza para cientos de pedidos diarios.

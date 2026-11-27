@@ -1,45 +1,28 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    function entro() { return request.auth != null; }
-    function rol() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.rol;
-    }
+    function signedIn() { return request.auth != null; }
+    function myRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
 
     match /users/{uid} {
-      allow read: if entro() && request.auth.uid == uid;
-      allow create: if entro() && request.auth.uid == uid
-                    && request.resource.data.rol in ['negocio', 'repartidor'];
-      allow update, delete: if false;
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.role in ['negocio','repartidor'];
+      allow update: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.role == resource.data.role;
     }
 
-    match /pedidos/{id} {
-      allow read: if entro() &&
-        (resource.data.creadoPor == request.auth.uid || rol() == 'repartidor');
-
-      allow create: if entro() && rol() == 'negocio'
-                    && request.resource.data.creadoPor == request.auth.uid
-                    && request.resource.data.estado == 'nuevo';
-
-      allow update: if entro() && (
-        // El negocio puede cancelar su pedido mientras esté nuevo
-        (resource.data.creadoPor == request.auth.uid
-          && resource.data.estado == 'nuevo'
-          && request.resource.data.estado == 'cancelado')
-        ||
-        // El repartidor toma un pedido nuevo
-        (rol() == 'repartidor'
-          && resource.data.estado == 'nuevo'
-          && request.resource.data.estado == 'asignado'
-          && request.resource.data.repartidorId == request.auth.uid)
-        ||
-        // El repartidor avanza su propio pedido
-        (rol() == 'repartidor'
-          && resource.data.repartidorId == request.auth.uid
-          && request.resource.data.estado in ['en_camino', 'entregado'])
-      );
-
+    match /orders/{orderId} {
+      allow read: if signedIn() && (
+        resource.data.businessId == request.auth.uid ||
+        resource.data.driverId == request.auth.uid ||
+        (myRole() == 'repartidor' && resource.data.status == 'nuevo'));
+      allow create: if signedIn() && myRole() == 'negocio'
+                    && request.resource.data.businessId == request.auth.uid;
+      allow update: if signedIn() && (
+        resource.data.businessId == request.auth.uid ||
+        (myRole() == 'repartidor' &&
+          (resource.data.driverId == request.auth.uid || resource.data.status == 'nuevo')));
       allow delete: if false;
     }
   }
