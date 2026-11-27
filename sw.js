@@ -1,11 +1,11 @@
 /* JALIMA EXPRESS - service worker
    - Archivos de la app: red primero, y si no hay internet usa la copia guardada.
    - Librerías de Firebase (gstatic, con versión fija): copia guardada primero.
-   - Notificaciones push: muestra el aviso aunque la app esté cerrada. */
-const VERSION = 'jx-v4';
+   - Datos de Firebase (Firestore/Auth): nunca se tocan, los maneja Firebase. */
+const VERSION = 'jx-v1';
 const SHELL = [
   './', './index.html', './css/styles.css', './js/app.js', './js/config.js',
-  './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/badge-96.png'
+  './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 
 self.addEventListener('install', e => {
@@ -42,40 +42,4 @@ self.addEventListener('fetch', e => {
       }))
     );
   }
-});
-
-/* ---- notificaciones push ---- */
-self.addEventListener('push', e => {
-  let p = {};
-  try { p = e.data ? e.data.json() : {}; } catch { p = {}; }
-  const d = p.data || {}, n = p.notification || {};
-  const title = d.title || n.title || 'JALIMA EXPRESS';
-  const opts = {
-    body: d.body || n.body || '',
-    icon: './icons/icon-192.png',
-    badge: './icons/badge-96.png',
-    tag: d.tag || d.orderId || 'jalima',
-    renotify: true,
-    vibrate: [250, 120, 250, 120, 250],
-    requireInteraction: d.urgent === '1',
-    data: { url: './' }
-  };
-  e.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-      if (d.type === 'update') list.forEach(c => c.postMessage({ type: 'update' }));
-      // Si la app está abierta y visible, ya avisa por dentro (sonido y mensaje): no duplicar.
-      if (list.some(c => c.visibilityState === 'visible')) return;
-      return self.registration.showNotification(title, opts);
-    })
-  );
-});
-
-self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  e.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-      const c = list.find(x => 'focus' in x);
-      return c ? c.focus() : self.clients.openWindow('./');
-    })
-  );
 });

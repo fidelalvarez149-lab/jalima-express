@@ -24,10 +24,6 @@ icons/                   Iconos de la app (192, 512 y maskable)
 firestore.rules          Reglas de seguridad de la base de datos
 firestore.indexes.json   Índices (vacío: no se necesitan)
 firebase.json            Configuración para Firebase Hosting / CLI
-netlify.toml              Configuración de Netlify
-netlify/functions/notify.js  Función que envía las notificaciones push
-netlify/functions/deployed.js  Función que avisa cuando hay una versión nueva de la app
-PUSH-NOTIFICACIONES.md   Guía para activar avisos con la app cerrada
 ```
 
 ## 1. Configurar Firebase (una sola vez, ~10 min)
@@ -76,7 +72,7 @@ Sube **toda la carpeta** (no solo `index.html`) a una de estas opciones gratis:
 - Haz **cierre de caja diario** con la pestaña Historial: muestra el efectivo que cada repartidor debe entregar.
 
 **Avisos con la app cerrada**
-- Incluidos: ver `PUSH-NOTIFICACIONES.md` (Netlify Functions, sin tarjeta). Si el negocio crece, migrar a Firebase Cloud Functions (plan Blaze) para mayor confiabilidad.
+- Hoy suena y vibra con la app abierta. Para avisar con la app cerrada hace falta Firebase Cloud Messaging + una Cloud Function (plan Blaze, con capa gratuita). Es la mejora de más valor.
 
 **Siguientes versiones**
 - Panel de administrador y comisiones.
